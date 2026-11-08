@@ -881,10 +881,14 @@ impl Operation {
 
                     controller.set_progress((i as f32) / (total as f32));
 
-                    compio::runtime::spawn_blocking(|| Trash::trash(path))
-                        .await
-                        .map_err(wrap_compio_spawn_error)?
-                        .map_err(|e| OperationError::from_err(e, &controller))?;
+                    compio::runtime::spawn_blocking(move || {
+                        let result = Trash::trash(&path);
+                        crate::thumbnail_cacher::remove_thumbnails(&path);
+                        result
+                    })
+                    .await
+                    .map_err(wrap_compio_spawn_error)?
+                    .map_err(|e| OperationError::from_err(e, &controller))?;
                 }
                 Ok(OperationSelection::default())
             }
@@ -1071,17 +1075,19 @@ impl Operation {
 
                     controller.set_progress((idx as f32) / (total as f32));
 
-                    tokio::task::spawn_blocking(|| {
-                        if path.is_symlink() || path.is_file() {
-                            fs::remove_file(path)
+                    tokio::task::spawn_blocking(move || {
+                        let result = if path.is_symlink() || path.is_file() {
+                            fs::remove_file(&path)
                         } else if path.is_dir() {
-                            fs::remove_dir_all(path)
+                            fs::remove_dir_all(&path)
                         } else {
                             Err(std::io::Error::new(
                                 std::io::ErrorKind::InvalidData,
                                 "File to delete is not symlink, file or directory",
                             ))
-                        }
+                        };
+                        crate::thumbnail_cacher::remove_thumbnails(&path);
+                        result
                     })
                     .await
                     .map_err(|e| OperationError::from_err(e, &controller))?
@@ -1113,6 +1119,7 @@ impl Operation {
                     compio::fs::rename(&from, &to)
                         .await
                         .map_err(|e| OperationError::from_err(e, &controller))?;
+                    crate::thumbnail_cacher::remove_thumbnails(&from);
                     Result::<_, OperationError>::Ok(OperationSelection {
                         ignored: vec![from],
                         selected: vec![to],

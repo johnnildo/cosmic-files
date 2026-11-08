@@ -2324,6 +2324,7 @@ impl Application for App {
 
     /// Creates the application, and optionally emits command on initialize.
     fn init(mut core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
+        std::thread::spawn(crate::thumbnail_cacher::sweep_orphaned_thumbnails);
         core.window.context_is_overlay = false;
         match flags.mode {
             Mode::App => {
@@ -3634,6 +3635,24 @@ impl Application for App {
             }
             Message::NotifyEvents(events) => {
                 log::debug!("{events:?}");
+
+                let gone: Vec<PathBuf> = events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            event.kind,
+                            notify::EventKind::Remove(_)
+                                | notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
+                        )
+                    })
+                    .flat_map(|event| event.paths.iter().cloned())
+                    .collect();
+                if !gone.is_empty() {
+                    std::thread::spawn(move || {
+                        gone.iter()
+                            .for_each(|path| crate::thumbnail_cacher::remove_thumbnails(path));
+                    });
+                }
 
                 let mut needs_reload = Vec::new();
                 let entities: Box<[_]> = self.tab_model.iter().collect();

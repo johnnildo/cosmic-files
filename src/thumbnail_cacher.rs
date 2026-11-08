@@ -8,7 +8,7 @@ use std::io::{self, BufReader, BufWriter};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 use tempfile::NamedTempFile;
 use url::Url;
 
@@ -290,8 +290,11 @@ impl ThumbnailCacher {
 }
 
 fn thumbnail_uri(path: &Path) -> io::Result<String> {
-    let absolute_path = fs::canonicalize(path)?;
-    let url = Url::from_file_path(&absolute_path).map_err(|()| {
+    path_uri(&fs::canonicalize(path)?)
+}
+
+fn path_uri(absolute_path: &Path) -> io::Result<String> {
+    let url = Url::from_file_path(absolute_path).map_err(|()| {
         io::Error::other(format!(
             "failed to create URI for thumbnail_file: {}",
             absolute_path.display()
@@ -372,3 +375,132 @@ static THUMBNAIL_CACHE_BASE_DIR: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
 
     None
 });
+
+const THUMBNAIL_SIZES: [ThumbnailSize; 4] = [
+    ThumbnailSize::Normal,
+    ThumbnailSize::Large,
+    ThumbnailSize::XLarge,
+    ThumbnailSize::XXLarge,
+];
+
+fn is_gone(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(err) if err.kind() == io::ErrorKind::NotFound)
+}
+
+/// Every directory a thumbnail can be in: one per size, and each version's fail markers.
+fn thumbnail_dirs(cache_base_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = THUMBNAIL_SIZES
+        .iter()
+        .map(|size| cache_base_dir.join(size.subdirectory_name()))
+        .collect();
+    if let Ok(entries) = fs::read_dir(cache_base_dir.join("fail")) {
+        dirs.extend(entries.flatten().map(|entry| entry.path()));
+    }
+    dirs
+}
+
+/// Removes the cached thumbnails of a file that has been deleted or renamed away. The URI is
+/// built from the parent directory, since the file itself can no longer be canonicalized.
+pub fn remove_thumbnails(path: &Path) {
+    let Some(cache_base_dir) = THUMBNAIL_CACHE_BASE_DIR.as_ref() else {
+        return;
+    };
+    if !is_gone(path) {
+        return;
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let Ok(uri) = fs::canonicalize(parent).and_then(|parent| path_uri(&parent.join(name))) else {
+        return;
+    };
+    let thumbnail_filename = thumbnail_cache_filename(&uri);
+    for dir in thumbnail_dirs(cache_base_dir) {
+        let thumbnail_path = dir.join(&thumbnail_filename);
+        match fs::remove_file(&thumbnail_path) {
+            Ok(()) => log::debug!(
+                "removed thumbnail {} of {}",
+                thumbnail_path.display(),
+                path.display()
+            ),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => log::warn!(
+                "failed to remove thumbnail {}: {}",
+                thumbnail_path.display(),
+                err
+            ),
+        }
+    }
+}
+
+fn thumbnail_source(thumbnail_path: &Path) -> Option<PathBuf> {
+    let decoder = png::Decoder::new(BufReader::new(File::open(thumbnail_path).ok()?));
+    let reader = decoder.read_info().ok()?;
+    let uri = &reader
+        .info()
+        .uncompressed_latin1_text
+        .iter()
+        .find(|text| text.keyword == "Thumb::URI")?
+        .text;
+    Url::parse(uri).ok()?.to_file_path().ok()
+}
+
+/// Removes cached thumbnails whose file is gone, at most once a day. This catches what
+/// remove_thumbnails cannot see: files removed while their folder was not open, and the
+/// contents of deleted folders. Files on mounts that may only be detached are kept.
+pub fn sweep_orphaned_thumbnails() {
+    const KEEP_UNDER: [&str; 4] = ["/run/media/", "/media/", "/mnt/", "/run/user/"];
+
+    let (Some(cache_base_dir), Some(cache_dir)) =
+        (THUMBNAIL_CACHE_BASE_DIR.as_ref(), dirs::cache_dir())
+    else {
+        return;
+    };
+    let stamp = cache_dir.join("cosmic-files").join("thumbnail-sweep");
+    if fs::metadata(&stamp)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| {
+            modified
+                .elapsed()
+                .is_ok_and(|age| age < Duration::from_secs(24 * 60 * 60))
+        })
+    {
+        return;
+    }
+    // Stamped first, so another instance starting meanwhile skips its own sweep.
+    if let Err(err) = fs::create_dir_all(cache_dir.join("cosmic-files"))
+        .and_then(|()| File::create(&stamp).map(drop))
+    {
+        log::warn!("failed to write {}: {}", stamp.display(), err);
+        return;
+    }
+
+    let (mut checked, mut removed) = (0usize, 0usize);
+    for dir in thumbnail_dirs(cache_base_dir) {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let thumbnail_path = entry.path();
+            if thumbnail_path.extension().is_none_or(|ext| ext != "png") {
+                continue;
+            }
+            checked += 1;
+            let Some(source) = thumbnail_source(&thumbnail_path) else {
+                continue;
+            };
+            if KEEP_UNDER.iter().any(|prefix| source.starts_with(prefix)) || !is_gone(&source) {
+                continue;
+            }
+            match fs::remove_file(&thumbnail_path) {
+                Ok(()) => removed += 1,
+                Err(err) => log::warn!(
+                    "failed to remove thumbnail {}: {}",
+                    thumbnail_path.display(),
+                    err
+                ),
+            }
+        }
+    }
+    log::info!("removed {removed} of {checked} cached thumbnails whose file is gone");
+}
