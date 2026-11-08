@@ -25,7 +25,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -563,6 +563,7 @@ pub struct Tab {
     time_formatter: DateTimeFormatter<fieldsets::T>,
     window_id: Option<window::Id>,
     large_image_manager: LargeImageManager,
+    gallery_image: RefCell<Option<(PathBuf, Option<SystemTime>, widget::image::Handle)>>,
 }
 
 async fn calculate_dir_size(path: &Path, controller: Controller) -> Result<u64, OperationError> {
@@ -670,7 +671,25 @@ impl Tab {
             time_formatter: time_formatter(config.military_time),
             window_id,
             large_image_manager: LargeImageManager::new(),
+            gallery_image: RefCell::new(None),
         }
+    }
+
+    fn gallery_image_handle(
+        &self,
+        path: &Path,
+        modified: Option<SystemTime>,
+    ) -> widget::image::Handle {
+        let mut cached = self.gallery_image.borrow_mut();
+        if let Some((cached_path, cached_modified, handle)) = cached.as_ref()
+            && cached_path == path
+            && *cached_modified == modified
+        {
+            return handle.clone();
+        }
+        let handle = crate::item::thumbnail::image_handle_from_file(path);
+        *cached = Some((path.to_path_buf(), modified, handle.clone()));
+        handle
     }
 
     pub fn title(&self) -> String {
@@ -2862,7 +2881,7 @@ impl Tab {
                                 handle.clone()
                             } else {
                                 // Normal-sized image --> load full resolution directly
-                                widget::image::Handle::from_path(path)
+                                self.gallery_image_handle(path, item.metadata.modified())
                             }
                         } else {
                             // No dimensions available --> show thumbnail

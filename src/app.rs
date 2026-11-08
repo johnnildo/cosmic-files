@@ -3663,6 +3663,13 @@ impl Application for App {
                                                                 ..
                                                             } = &mut item.metadata
                                                             {
+                                                                if metadata.modified().ok()
+                                                                    != new_metadata.modified().ok()
+                                                                    || metadata.len()
+                                                                        != new_metadata.len()
+                                                                {
+                                                                    item.thumbnail_opt = None;
+                                                                }
                                                                 *metadata = new_metadata;
                                                             }
                                                         }
@@ -3675,7 +3682,6 @@ impl Application for App {
                                                             );
                                                         }
                                                     }
-                                                    //TODO item.thumbnail_opt =
                                                 }
                                             }
                                         }

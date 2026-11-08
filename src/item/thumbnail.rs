@@ -18,6 +18,20 @@ const TEXT_PREVIEW_MAX_BYTES: usize = 256 * 1024; // 256 KiB
 /// Maximum file size (bytes) to attempt text preview; files larger than this are skipped entirely.
 const TEXT_PREVIEW_MAX_FILE_BYTES: u64 = 8 * 1000 * 1000; // 8 MiB
 
+/// iced caches a `Handle::from_path` image by its path alone, and keeps the entry until a new
+/// image is loaded. A file replaced under the same name (a deleted image, then a new one
+/// saved as `_00001_` again) was drawn from the old entry, so load the bytes instead: each
+/// load gets its own cache entry.
+pub(crate) fn image_handle_from_file(path: &Path) -> widget::image::Handle {
+    match fs::read(path) {
+        Ok(bytes) => widget::image::Handle::from_bytes(bytes),
+        Err(err) => {
+            log::warn!("failed to read image {}: {}", path.display(), err);
+            widget::image::Handle::from_path(path)
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum ItemThumbnail {
     NotImage,
@@ -62,10 +76,7 @@ impl ItemThumbnail {
                         Err(_) => size.map(|s| (s.pixel_size(), s.pixel_size())),
                     };
 
-                    return Self::Image(
-                        widget::image::Handle::from_path(thumbnail_path),
-                        original_dims,
-                    );
+                    return Self::Image(image_handle_from_file(&thumbnail_path), original_dims);
                 }
                 CachedThumbnail::Failed => {
                     if mime.type_() != mime::IMAGE {
@@ -173,7 +184,7 @@ impl ItemThumbnail {
                     match cacher.update_with_image(dyn_img) {
                         Ok(thumb_path) => {
                             return Self::Image(
-                                widget::image::Handle::from_path(thumb_path),
+                                image_handle_from_file(thumb_path),
                                 Some((img_width, img_height)),
                             );
                         }

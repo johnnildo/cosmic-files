@@ -25,7 +25,7 @@ use crate::{fl, format_size, mime_app};
 mod fs_kind;
 mod metadata;
 mod state;
-mod thumbnail;
+pub(crate) mod thumbnail;
 
 pub use self::fs_kind::FsKind;
 pub use self::metadata::ItemMetadata;
