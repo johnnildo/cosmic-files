@@ -2324,7 +2324,14 @@ impl Application for App {
 
     /// Creates the application, and optionally emits command on initialize.
     fn init(mut core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
-        std::thread::spawn(crate::thumbnail_cacher::sweep_orphaned_thumbnails);
+        std::thread::spawn(|| {
+            loop {
+                crate::thumbnail_cacher::sweep_orphaned_thumbnails();
+                // The sweep skips itself until a day has passed. Checking hourly rather than
+                // sleeping a day keeps that true across suspend, which sleep() does not count.
+                std::thread::sleep(Duration::from_secs(60 * 60));
+            }
+        });
         core.window.context_is_overlay = false;
         match flags.mode {
             Mode::App => {
