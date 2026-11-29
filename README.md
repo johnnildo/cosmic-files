@@ -1,4 +1,10 @@
 # cosmic-files
+
+> **Unofficial fork.** This branch carries my personal changes on top of COSMIC 1.12.0 (epoch-1.12.0): thumbnails refresh when a file is replaced under the same name, and cached thumbnails of deleted files are cleaned up.
+> It is not affiliated with or endorsed by System76; the real project is https://github.com/pop-os/cosmic-files.
+> Same licence as upstream (GPL-3.0, see the licence file); the commits on this branch show what changed and when.
+> Built with heavy help from an AI coding assistant (Claude), under my direction and review.
+
 File manager for the COSMIC desktop environment
 
 ## Build the project from source
