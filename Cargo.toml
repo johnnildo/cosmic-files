@@ -181,3 +181,25 @@ members = ["cosmic-files-applet", "cosmic-files-thumbnailer"]
 [workspace.dependencies]
 image = "0.25"
 log = "0.4"
+
+# Touch fixes for nav bars and scrollables: libcosmic touch-fix, with iced from johnnildo/iced.
+[patch."https://github.com/pop-os/libcosmic.git"]
+build_helpers = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+cosmic-config = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+cosmic-config-derive = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+cosmic-launch = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+cosmic-theme = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_accessibility = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_core = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_debug = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_futures = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_graphics = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_program = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_renderer = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_runtime = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_tiny_skia = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_wgpu = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_widget = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+iced_winit = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
+libcosmic = { git = "https://github.com/johnnildo/libcosmic", branch = "touch-fix" }
